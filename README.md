@@ -3,7 +3,7 @@
 Paperoll is a native scratchpad built with Rust, GPUI, and
 [GPUI Component](https://github.com/longbridge/gpui-component).
 
-[Download for macOS (Apple Silicon)](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.6-macos-aarch64.dmg) · [macOS (Intel)](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.6-macos-x86_64.dmg) · [Windows](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.6-windows-x86_64-setup.exe) · [Linux](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.6-linux-x86_64.AppImage)
+[Download for macOS (Apple Silicon)](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.7-macos-aarch64.dmg) · [macOS (Intel)](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.7-macos-x86_64.dmg) · [Windows](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.7-windows-x86_64-setup.exe) · [Linux](https://github.com/Envl/paperoll/releases/latest/download/Paperoll-0.2.7-linux-x86_64.AppImage)
 
 <img width="2356" height="1916" alt="Paperoll showing syntax-highlighted snippet pages" src="https://github.com/user-attachments/assets/5dca4b24-b9fa-4faa-8c92-50b20b74a65d" />
 
@@ -28,6 +28,9 @@ Paperoll's block-based scratchpad model is inspired by
 - press `Option-Shift-F` to format the focused snippet with Paperoll's built-in
   formatter when its detected or selected language is supported;
 - `Command-T` creates a roll and `Command-W` closes the active roll.
+- Open Settings from the toolbar or with `Command-,` (`Ctrl-,` on Windows and
+  Linux). Select a shortcut and press its new key combination. Changes apply
+  immediately, and shortcuts can be reset individually or together.
 
 Highlighting includes plain text, Bash, C, C++, C#, CSS, Go, HTML, Java,
 JavaScript, JSON, JSON Lines, Kotlin, Lua, Markdown, PHP, Python, Ruby, Rust, SQL, Swift,
@@ -116,8 +119,8 @@ and Intel, Windows, and Linux on native runners, generates `latest.json` and
 checksums, and publishes a GitHub release:
 
 ```sh
-git tag v0.2.6
-git push origin v0.2.6
+git tag v0.2.7
+git push origin v0.2.7
 ```
 
 Protect release tags and the `main` branch in GitHub before publishing. Pushing

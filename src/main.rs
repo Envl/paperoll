@@ -4,26 +4,18 @@ mod formatting;
 mod jsonl_highlighter;
 mod model;
 mod persistence;
+mod settings;
+mod shortcuts;
 mod tab_drag;
 mod updater;
 mod workspace;
 
 use std::time::Duration;
 
-use gpui::{
-    App, AppContext as _, Bounds, KeyBinding, WindowBounds, WindowKind, WindowOptions, actions, px,
-    size,
-};
+use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowKind, WindowOptions, px, size};
 use gpui_component::{Root, TitleBar};
 use gpui_component_assets::Assets;
-use workspace::{
-    CloseRoll, DecreaseFontSize, DeleteEmptySnippet, DeleteEmptySnippetWithCommand, FormatSnippet,
-    IncreaseFontSize, MoveDownOrNextSnippet, MoveToDocumentEnd, MoveToDocumentStart,
-    MoveToNextSnippet, MoveToPreviousSnippet, MoveUpOrPreviousSnippet, NewRoll, NewSnippet,
-    NextRoll, Paperoll, PreviousRoll,
-};
-
-actions!(paperoll_app, [Quit]);
+use workspace::Paperoll;
 
 fn main() {
     gpui_platform::application()
@@ -32,46 +24,9 @@ fn main() {
             gpui_component::init(cx);
             app_theme::sync_with_system(None, cx);
 
-            cx.on_action(|_: &Quit, cx| cx.quit());
-
-            // Replace GPUI Component's secondary-enter editor binding. The stock
-            // binding inserts a newline before emitting its event; Paperoll owns
-            // this command and creates a sibling page instead.
-            // Backspace similarly passes through Paperoll first so an already-empty
-            // extra page is removed without deleting it on the keystroke that empties it.
-            cx.bind_keys([
-                KeyBinding::new("secondary-enter", NewSnippet, Some("Input")),
-                KeyBinding::new("backspace", DeleteEmptySnippet, Some("Input")),
-                KeyBinding::new("shift-backspace", DeleteEmptySnippet, Some("Input")),
-                KeyBinding::new(
-                    "cmd-backspace",
-                    DeleteEmptySnippetWithCommand,
-                    Some("Input"),
-                ),
-                KeyBinding::new("alt-shift-f", FormatSnippet, Some("Input")),
-                KeyBinding::new("secondary-t", NewRoll, None),
-                KeyBinding::new("secondary-w", CloseRoll, None),
-                KeyBinding::new("secondary-q", Quit, None),
-                KeyBinding::new("ctrl-tab", NextRoll, None),
-                KeyBinding::new("ctrl-shift-tab", PreviousRoll, None),
-                KeyBinding::new("up", MoveUpOrPreviousSnippet, Some("Input")),
-                KeyBinding::new("down", MoveDownOrNextSnippet, Some("Input")),
-                KeyBinding::new(
-                    "pageup",
-                    MoveToPreviousSnippet,
-                    Some("SnippetEditor > Input"),
-                ),
-                KeyBinding::new("pagedown", MoveToNextSnippet, Some("SnippetEditor > Input")),
-                KeyBinding::new("home", MoveToDocumentStart, Some("Input")),
-                KeyBinding::new("end", MoveToDocumentEnd, Some("Input")),
-                KeyBinding::new("secondary-up", MoveToDocumentStart, Some("Input")),
-                KeyBinding::new("secondary-down", MoveToDocumentEnd, Some("Input")),
-                KeyBinding::new("cmd-up", MoveToDocumentStart, Some("Input")),
-                KeyBinding::new("cmd-down", MoveToDocumentEnd, Some("Input")),
-                KeyBinding::new("secondary-=", IncreaseFontSize, None),
-                KeyBinding::new("secondary-+", IncreaseFontSize, None),
-                KeyBinding::new("secondary--", DecreaseFontSize, None),
-            ]);
+            cx.on_action(|_: &shortcuts::Quit, cx| cx.quit());
+            cx.on_action(|_: &settings::OpenSettings, cx| cx.defer(settings::open));
+            shortcuts::Shortcuts::init(cx);
 
             open_main_window(cx);
         });

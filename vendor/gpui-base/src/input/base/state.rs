@@ -117,6 +117,11 @@ pub enum InputEvent {
     Blur,
 }
 
+/// The caret's visual row in window coordinates, for a parent scrolling a full-height editor.
+pub struct CaretReveal {
+    pub row: Range<Pixels>,
+}
+
 pub(super) const CONTEXT: &str = "Input";
 
 pub(crate) fn init(cx: &mut App) {
@@ -308,7 +313,8 @@ pub struct InputBaseState<M: InputModeKind> {
     /// The marked range is the temporary insert text on IME typing.
     pub(super) ime_marked_range: Option<Selection>,
     pub(super) last_layout: Option<LastLayout>,
-    pub(super) last_cursor: Option<usize>,
+    pub(super) last_caret: Option<(usize, Pixels)>,
+    pub(super) reveal_caret: bool,
     /// The input container bounds
     pub(super) input_bounds: Bounds<Pixels>,
     /// The text bounds
@@ -472,6 +478,7 @@ impl InputPresentation {
 }
 
 impl<M: InputModeKind> EventEmitter<InputEvent> for InputBaseState<M> {}
+impl<M: InputModeKind> EventEmitter<CaretReveal> for InputBaseState<M> {}
 
 impl<M: InputModeKind> InputBaseState<M> {
     #[doc(hidden)]
@@ -650,7 +657,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             last_layout: None,
             last_bounds: None,
             last_selected_range: None,
-            last_cursor: None,
+            last_caret: None,
+            reveal_caret: false,
             scroll_handle: ScrollHandle::new(),
             scroll_size: gpui::size(px(0.), px(0.)),
             editor_scrollbar_snapshot: Cell::new(None),
@@ -3459,6 +3467,54 @@ mod tests {
                 );
             });
         });
+    }
+
+    #[gpui::test]
+    fn full_height_editor_reveals_an_offscreen_wrapped_caret(cx: &mut TestAppContext) {
+        let text = format!(
+            "{}{}",
+            "short line\n".repeat(100),
+            "wrapped text ".repeat(200)
+        );
+        let input_view =
+            InputView::build_editor(cx, |state| state.grow_to_content(true).default_value(text));
+        let mut cx = VisualTestContext::from_window(input_view.window_handle.into(), cx);
+        let input = input_view.input;
+        let revealed = Rc::new(Cell::new(None));
+        let _subscription = cx.update(|window, cx| {
+            input.update(cx, |state, cx| state.focus(window, cx));
+            let revealed = revealed.clone();
+            cx.subscribe(&input, move |_, event: &CaretReveal, _| {
+                revealed.set(Some((event.row.start, event.row.end)));
+            })
+        });
+        cx.run_until_parked();
+        assert_eq!(revealed.take(), None);
+
+        cx.update(|_, cx| {
+            input.update(cx, |state, cx| state.move_to(state.text.len(), None, cx));
+        });
+        cx.run_until_parked();
+        let (row_top, row_bottom) = revealed.take().expect("caret reveal after movement");
+        cx.update(|window, cx| {
+            let state = input.read(cx);
+            let line_height = state.line_height().unwrap();
+            let text_top = state.text_bounds().unwrap().top();
+            assert!(!state.visible_row_range().unwrap().contains(&100));
+            assert!(row_top > window.viewport_size().height);
+            assert!(row_top > text_top + line_height * 100);
+            assert_eq!(
+                row_bottom,
+                text_top + line_height * state.display_map.display_row_count()
+            );
+            input.update(cx, |_, cx| cx.notify());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            revealed.take(),
+            None,
+            "redraws leave manual scrolling alone"
+        );
     }
 
     #[gpui::test]

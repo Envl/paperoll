@@ -12,6 +12,8 @@ Local changes in src/input/base:
   using the same font, line-number gutter, right margin and wrapping indent as
   painting. Height has no row cap. Existing editor padding and search/replace
   panels participate in normal layout outside the measured text element.
+- Full-height editors emit `CaretReveal` after layout so Paperoll can scroll
+  the roll to the caret's visual row, including rows outside the shaped viewport.
 
 The code-editor mode remains intact, preserving highlighting and language features.
 When updating the dependency, port these changes or remove this patch if upstream

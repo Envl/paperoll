@@ -114,12 +114,7 @@ impl WorkspaceStore {
         let path = existing_path
             .clone()
             .unwrap_or_else(|| roll_path.join(snippet_file_name(snippet_ix, language)));
-        let temporary = roll_path.join(format!(".paperoll-{}.tmp", Uuid::new_v4()));
-        fs::write(&temporary, text)?;
-        if let Err(error) = fs::rename(&temporary, &path) {
-            let _ = fs::remove_file(temporary);
-            return Err(error);
-        }
+        write_atomic(&path, text)?;
 
         if existing_path.is_none() {
             let expected_order = snippet_ix + 1;
@@ -220,6 +215,15 @@ impl WorkspaceStore {
             })?;
         Ok(parent.join(format!("{name}.{suffix}")))
     }
+}
+
+pub(crate) fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let temporary = path.with_file_name(format!(".paperoll-{}.tmp", Uuid::new_v4()));
+    let result = fs::write(&temporary, contents).and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
 }
 
 #[derive(Clone, Copy)]

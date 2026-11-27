@@ -2426,7 +2426,34 @@ impl<M: InputModeKind> Element for TextElement<M> {
         self.state.update(cx, |state, cx| {
             state.last_layout = Some(prepaint.last_layout.clone());
             state.last_bounds = Some(bounds);
-            state.last_cursor = Some(state.cursor());
+            if state.grow_to_content {
+                let cursor = state.cursor();
+                // The caret's row may be outside the shaped viewport, including inside a long
+                // soft-wrapped line. The display map still has its exact visual row.
+                let wrap = state
+                    .display_map
+                    .offset_to_wrap_display_point_with_affinity(
+                        cursor,
+                        state.cursor_line_end_affinity,
+                    );
+                let row = state
+                    .display_map
+                    .wrap_row_to_display_row(wrap.row)
+                    .unwrap_or_else(|| state.display_map.nearest_visible_display_row(wrap.row));
+                let row_top = line_height * row;
+                let caret = (cursor, row_top);
+                let moved = state
+                    .last_caret
+                    .replace(caret)
+                    .is_some_and(|last| last != caret);
+                let requested = std::mem::take(&mut state.reveal_caret);
+                if focused && (moved || requested) {
+                    let top = bounds.top() + row_top;
+                    cx.emit(super::CaretReveal {
+                        row: top..top + line_height,
+                    });
+                }
+            }
             state.set_input_bounds(input_bounds, cx);
             state.last_selected_range = Some(selected_range);
             state.scroll_size = prepaint.scroll_size;

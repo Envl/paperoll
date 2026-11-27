@@ -1,6 +1,6 @@
 [package]
 name = "paperoll"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 publish = false
 description = "A native scratchpad made of persistent rolls of syntax-highlighted snippets"
@@ -61,6 +61,7 @@ syn = { version = "3", features = ["full", "parsing"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", features = ["test-support"] }
 ropey = "=2.0.0-beta.1"
 
 [profile.dev]

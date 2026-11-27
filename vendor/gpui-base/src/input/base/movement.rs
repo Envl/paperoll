@@ -68,6 +68,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         let offset = offset.clamp(0, self.text.len());
         self.cursor_line_end_affinity = line_end_affinity;
         self.selected_range = (offset..offset).into();
+        self.reveal_caret = self.grow_to_content;
         self.scroll_to(offset, direction, cx);
         self.pause_blink_cursor(cx);
         self.update_preferred_column();

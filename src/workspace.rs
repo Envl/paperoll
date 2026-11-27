@@ -6,7 +6,7 @@ use gpui::{
     MouseUpEvent, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled as _, Subscription, Window, actions, deferred, div, px,
 };
-use gpui_base::input::{DiagnosticColors, InputEditorStyle};
+use gpui_base::input::{CaretReveal, DiagnosticColors, InputEditorStyle};
 use gpui_component::{
     ActiveTheme as _, ElementExt as _, Icon, IconName, IndexPath, Root, Sizable as _, Size,
     TitleBar, WindowExt as _,
@@ -16,7 +16,7 @@ use gpui_component::{
     h_flex,
     input::{
         Backspace, DeleteToBeginningOfLine, Editor, EditorState, Input, InputEvent, InputState,
-        MoveDown, MoveToEnd, MoveToStart, MoveUp, TextDecorationCollection,
+        MoveDown, MoveUp, TextDecorationCollection,
     },
     menu::{ContextMenuExt as _, PopupMenuItem},
     notification::Notification,
@@ -31,6 +31,8 @@ use crate::{
     formatting::{FormatOutcome, format_snippet},
     model::{RollData, SnippetData, WorkspaceData, should_delete_snippet_on_backspace},
     persistence::WorkspaceStore,
+    settings,
+    shortcuts::{FORMAT, NEW_PAGE, NEW_ROLL, Shortcuts},
     tab_drag::{TabDragFinish, TabDragState},
     updater,
 };
@@ -50,8 +52,6 @@ actions!(
         MoveDownOrNextSnippet,
         MoveToPreviousSnippet,
         MoveToNextSnippet,
-        MoveToDocumentStart,
-        MoveToDocumentEnd,
         IncreaseFontSize,
         DecreaseFontSize
     ]
@@ -128,6 +128,7 @@ struct SnippetPage {
     language_selection: LanguageSelection,
     jsonl_decorations: Option<TextDecorationCollection>,
     _editor_subscription: Subscription,
+    _caret_subscription: Subscription,
     _language_subscription: Subscription,
 }
 
@@ -157,6 +158,7 @@ pub struct Paperoll {
 impl Paperoll {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::app_theme::sync_with_system(Some(window), cx);
+        cx.observe_global::<Shortcuts>(|_, cx| cx.notify()).detach();
         cx.observe_window_appearance(window, |_, window, cx| {
             crate::app_theme::sync_with_system(Some(window), cx);
             cx.notify();
@@ -334,6 +336,11 @@ impl Paperoll {
                 this.on_snippet_event(id, editor, event, window, cx);
             },
         );
+        let caret_subscription = cx.subscribe(&editor, move |this, _, event: &CaretReveal, cx| {
+            if this.focused_snippet_id == Some(id) {
+                this.reveal_caret(&event.row, cx);
+            }
+        });
         let selected_index = language_selection_index(language_selection);
         let language_select = cx.new(|cx| {
             SelectState::new(
@@ -365,6 +372,7 @@ impl Paperoll {
             language_selection,
             jsonl_decorations,
             _editor_subscription: editor_subscription,
+            _caret_subscription: caret_subscription,
             _language_subscription: language_subscription,
         }
     }
@@ -789,13 +797,16 @@ impl Paperoll {
             return;
         }
 
-        let snippet_id = self.rolls[roll_ix].snippets[target_ix as usize].id;
+        let snippet = &self.rolls[roll_ix].snippets[target_ix as usize];
+        let snippet_id = snippet.id;
+        let editor = snippet.editor.clone();
         self.navigate_to_snippet(snippet_id, window, cx);
-        if direction < 0 {
-            window.dispatch_action(Box::new(MoveToEnd), cx);
-        } else {
-            window.dispatch_action(Box::new(MoveToStart), cx);
-        }
+        // Keyboard navigation reveals the destination caret through the editor's layout event.
+        self.pending_snippet_reveal = None;
+        editor.update(cx, |state, cx| {
+            let offset = if direction < 0 { state.text().len() } else { 0 };
+            state.set_selected_range(offset..offset, cx);
+        });
     }
 
     fn defer_adjacent_snippet_if_unchanged(
@@ -859,83 +870,6 @@ impl Paperoll {
         };
         window.dispatch_action(Box::new(MoveDown), cx);
         self.defer_adjacent_snippet_if_unchanged(snippet_id, editor, before, 1, window, cx);
-    }
-
-    fn on_move_to_document_end(
-        &mut self,
-        _: &MoveToDocumentEnd,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(snippet_id) = self.focused_snippet_id else {
-            return;
-        };
-        let Some((roll_ix, snippet_ix)) = self.snippet_position(snippet_id) else {
-            return;
-        };
-        if self.rolls[roll_ix].id != self.active_roll_id {
-            return;
-        }
-        let snippet_count = self.rolls[roll_ix].snippets.len();
-
-        window.dispatch_action(Box::new(MoveToEnd), cx);
-        let scroll_handle = self.page_scroll_handle.clone();
-        let owner = cx.weak_entity();
-        window.defer(cx, move |window, cx| {
-            // Let GPUI's editor finish following the cursor before moving the
-            // enclosing roll viewport.
-            window.dispatch_action(Box::new(MoveToEnd), cx);
-            if snippet_ix + 1 < snippet_count {
-                scroll_handle.scroll_to_top_of_item(snippet_ix + 1);
-            } else {
-                scroll_handle.scroll_to_bottom();
-            }
-
-            let settled_scroll_handle = scroll_handle.clone();
-            window.defer(cx, move |window, cx| {
-                window.dispatch_action(Box::new(MoveToEnd), cx);
-                if snippet_ix + 1 < snippet_count {
-                    // The next page is now at the viewport top. Move upward by
-                    // one viewport so the focused page ends at its bottom.
-                    let mut offset = settled_scroll_handle.offset();
-                    offset.y += settled_scroll_handle.bounds().size.height;
-                    settled_scroll_handle.set_offset(offset);
-                } else {
-                    settled_scroll_handle.scroll_to_bottom();
-                }
-                _ = owner.update(cx, |_, cx| cx.notify());
-            });
-        });
-        cx.notify();
-    }
-
-    fn on_move_to_document_start(
-        &mut self,
-        _: &MoveToDocumentStart,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(snippet_id) = self.focused_snippet_id else {
-            return;
-        };
-        let Some((roll_ix, snippet_ix)) = self.snippet_position(snippet_id) else {
-            return;
-        };
-        if self.rolls[roll_ix].id != self.active_roll_id {
-            return;
-        }
-
-        window.dispatch_action(Box::new(MoveToStart), cx);
-        self.page_scroll_handle.scroll_to_top_of_item(snippet_ix);
-
-        let scroll_handle = self.page_scroll_handle.clone();
-        let owner = cx.weak_entity();
-        window.defer(cx, move |window, cx| {
-            window.dispatch_action(Box::new(MoveToStart), cx);
-            scroll_handle.scroll_to_top_of_item(snippet_ix);
-            _ = owner.update(cx, |_, cx| cx.notify());
-        });
-        cx.notify();
     }
 
     fn adjust_editor_font_size(&mut self, delta: f32, cx: &mut Context<Self>) {
@@ -1093,11 +1027,26 @@ impl Paperoll {
             text.top()..text.bottom(),
             line_height,
         );
-        if delta != px(0.) {
-            scroll.set_offset(gpui::point(
-                offset.x,
-                (offset.y + delta).clamp(-scroll.max_offset().y, px(0.)),
-            ));
+        self.scroll_pages_by(delta, cx);
+    }
+
+    fn reveal_caret(&self, row: &Range<Pixels>, cx: &mut Context<Self>) {
+        let viewport = self.page_scroll_handle.bounds();
+        self.scroll_pages_by(
+            caret_reveal_delta(viewport.top()..viewport.bottom(), row),
+            cx,
+        );
+    }
+
+    fn scroll_pages_by(&self, delta: Pixels, cx: &mut Context<Self>) {
+        if delta == px(0.) {
+            return;
+        }
+        let scroll = &self.page_scroll_handle;
+        let offset = scroll.offset();
+        let y = (offset.y + delta).clamp(-scroll.max_offset().y, px(0.));
+        if y != offset.y {
+            scroll.set_offset(gpui::point(offset.x, y));
             cx.notify();
         }
     }
@@ -1303,7 +1252,7 @@ impl Paperoll {
                         .xsmall()
                         .ghost()
                         .icon(Icon::new(IconName::Close))
-                        .tooltip("Close roll (⌘W)")
+                        .tooltip_with_action("Close roll", &CloseRoll, None)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_close_roll(roll_id, window, cx);
                         })),
@@ -1356,12 +1305,21 @@ impl Paperoll {
                 Button::new("new-roll")
                     .small()
                     .ghost()
-                    .mr_2()
                     .icon(IconName::Plus)
-                    .tooltip("New roll (⌘T)")
+                    .tooltip_with_action("New roll", &NewRoll, None)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.add_roll(window, cx);
                     })),
+            )
+            .child(
+                Button::new("open-settings")
+                    .small()
+                    .ghost()
+                    .mr_2()
+                    .icon(IconName::Settings)
+                    .accessibility_label("Settings")
+                    .tooltip_with_action("Settings", &settings::OpenSettings, None)
+                    .on_click(|_, window, cx| window.defer(cx, |_, cx| settings::open(cx))),
             )
     }
 
@@ -1553,7 +1511,12 @@ impl Paperoll {
                         this.install_available_update(cx);
                     }))
             }))
-            .child("⌥⇧F Format snippet   ⌘↩ New page   ⌘T New roll");
+            .child(div().truncate().child(format!(
+                "{} Format snippet   {} New page   {} New roll",
+                FORMAT.hint(cx),
+                NEW_PAGE.hint(cx),
+                NEW_ROLL.hint(cx),
+            )));
 
         h_flex()
             .w_full()
@@ -1572,6 +1535,15 @@ impl Paperoll {
             })
             .child(status)
             .child(shortcuts)
+    }
+}
+
+fn caret_reveal_delta(viewport: Range<Pixels>, row: &Range<Pixels>) -> Pixels {
+    let visible_height = (row.end - row.start).min(viewport.end - viewport.start);
+    if row.start < viewport.start {
+        viewport.start - row.start
+    } else {
+        (viewport.end - row.start - visible_height).min(px(0.))
     }
 }
 
@@ -1747,8 +1719,6 @@ impl Render for Paperoll {
             .on_action(cx.listener(|this, _: &MoveToNextSnippet, window, cx| {
                 this.focus_adjacent_snippet(1, window, cx)
             }))
-            .on_action(cx.listener(Self::on_move_to_document_start))
-            .on_action(cx.listener(Self::on_move_to_document_end))
             .on_action(cx.listener(Self::on_increase_font_size))
             .on_action(cx.listener(Self::on_decrease_font_size))
             .on_mouse_move(cx.listener(Self::update_tab_drag))
@@ -1775,10 +1745,24 @@ impl Render for Paperoll {
 #[cfg(test)]
 mod tests {
     use super::{
-        concise_format_error, language_selection_from_label, language_selection_index,
-        next_roll_number, remap_cursor, snippet_reveal_delta,
+        caret_reveal_delta, concise_format_error, language_selection_from_label,
+        language_selection_index, next_roll_number, remap_cursor, snippet_reveal_delta,
     };
     use crate::detection::{DetectedLanguage, LanguageSelection};
+
+    #[test]
+    fn caret_reveal_scrolls_only_as_far_as_needed_to_show_the_visual_row() {
+        use gpui::px;
+
+        let delta = |start, end| caret_reveal_delta(px(100.)..px(300.), &(px(start)..px(end)));
+        assert_eq!(delta(100., 120.), px(0.));
+        assert_eq!(delta(280., 300.), px(0.));
+        assert_eq!(delta(95., 115.), px(5.));
+        assert_eq!(delta(285., 305.), px(-5.));
+        assert_eq!(delta(-500., -480.), px(600.));
+        assert_eq!(delta(700., 720.), px(-420.));
+        assert_eq!(delta(300., 600.), px(-200.));
+    }
 
     #[test]
     fn activation_preserves_partial_visibility_and_reveals_nearest_rows() {
