@@ -1,6 +1,6 @@
 [package]
 name = "paperoll"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2024"
 publish = false
 description = "A native scratchpad made of persistent rolls of syntax-highlighted snippets"
