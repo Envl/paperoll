@@ -245,9 +245,14 @@ jobs:
 
           ditto "$app" "$dmg_staging/Paperoll.app"
           ln -s /Applications "$dmg_staging/Applications"
+          # Size the writable staging volume from logical bytes. hdiutil's
+          # automatic estimate can fill the mounted volume copying the binary.
+          staging_kib=$(du -Aks "$dmg_staging" | cut -f1)
           hdiutil create \
             -volname Paperoll \
             -srcfolder "$dmg_staging" \
+            -size "$((staging_kib + 65536))k" \
+            -fs HFS+ \
             -format UDZO \
             -ov \
             "$dmg"
