@@ -149,6 +149,8 @@ pub struct Paperoll {
     navigator_scroll_handle: ScrollHandle,
     tab_scroll_handle: ScrollHandle,
     tab_drag: TabDragState,
+    #[cfg(target_os = "macos")]
+    window_drag: Option<crate::window_drag::WindowDrag>,
     store: WorkspaceStore,
     persistence_enabled: bool,
     save_error: Option<SharedString>,
@@ -215,6 +217,8 @@ impl Paperoll {
             navigator_scroll_handle: ScrollHandle::new(),
             tab_scroll_handle: ScrollHandle::new(),
             tab_drag: TabDragState::default(),
+            #[cfg(target_os = "macos")]
+            window_drag: None,
             store,
             persistence_enabled,
             save_error: initial_save_error,
@@ -971,7 +975,21 @@ impl Paperoll {
         cx.stop_propagation();
     }
 
-    fn update_tab_drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn update_title_bar_drag(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "macos")]
+        if let Some(drag) = &self.window_drag {
+            if event.pressed_button == Some(MouseButton::Left) {
+                drag.move_to_pointer();
+                cx.stop_propagation();
+                return;
+            }
+            self.window_drag = None;
+        }
         if self.tab_drag.update(event.position.x) {
             cx.stop_propagation();
             cx.notify();
@@ -979,6 +997,10 @@ impl Paperoll {
     }
 
     fn finish_tab_drag(&mut self, _: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            self.window_drag = None;
+        }
         let Some(result) = self.tab_drag.finish() else {
             return;
         };
@@ -1288,19 +1310,38 @@ impl Paperoll {
             )
         });
 
+        let drag_area = div()
+            .id("window-drag-area")
+            .flex_1()
+            .min_w(px(32.))
+            .h_full();
+        #[cfg(target_os = "macos")]
+        let drag_area = drag_area.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if event.click_count == 2 {
+                    window.titlebar_double_click();
+                } else {
+                    this.window_drag = crate::window_drag::WindowDrag::begin(window);
+                }
+                cx.stop_propagation();
+            }),
+        );
+
         h_flex()
             .size_full()
             .min_w_0()
             .child(
                 div()
                     .id("paperoll-tabs")
-                    .flex_1()
+                    .flex_initial()
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
                     .track_scroll(&self.tab_scroll_handle)
                     .child(h_flex().h_full().children(tabs)),
             )
+            .child(drag_area)
             .child(
                 Button::new("new-roll")
                     .small()
@@ -1721,19 +1762,30 @@ impl Render for Paperoll {
             }))
             .on_action(cx.listener(Self::on_increase_font_size))
             .on_action(cx.listener(Self::on_decrease_font_size))
-            .on_mouse_move(cx.listener(Self::update_tab_drag))
+            .on_mouse_move(cx.listener(Self::update_title_bar_drag))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_tab_drag))
             .size_full()
             .min_h_0()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(
+            .child(if cfg!(target_os = "macos") {
+                div()
+                    .h(px(34.))
+                    .pl(px(80.))
+                    .flex_none()
+                    .bg(cx.theme().title_bar)
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(self.render_tab_bar(cx))
+                    .into_any_element()
+            } else {
                 TitleBar::new()
                     .bg(cx.theme().title_bar)
                     .border_b_1()
                     .border_color(cx.theme().border)
-                    .child(self.render_tab_bar(cx)),
-            )
+                    .child(self.render_tab_bar(cx))
+                    .into_any_element()
+            })
             .child(self.render_snippets(cx))
             .child(self.render_status_bar(cx))
             .children(Root::render_dialog_layer(window, cx))

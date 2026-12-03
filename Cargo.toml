@@ -1,6 +1,6 @@
 [package]
 name = "paperoll"
-version = "0.2.8"
+version = "0.2.9"
 edition = "2024"
 publish = false
 description = "A native scratchpad made of persistent rolls of syntax-highlighted snippets"
@@ -59,6 +59,11 @@ serde_json = "1"
 sqlformat = "0.5.0"
 syn = { version = "3", features = ["full", "parsing"] }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
 
 [dev-dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", features = ["test-support"] }

@@ -5005,7 +5005,7 @@ dependencies = [
 
 [[package]]
 name = "paperoll"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "anyhow",
  "cargo-packager-updater",
@@ -5021,6 +5021,9 @@ dependencies = [
  "gpui_platform",
  "malva",
  "markup_fmt",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "pretty_yaml",
  "prettyplease 0.3.0",
  "ropey",

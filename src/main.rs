@@ -8,12 +8,14 @@ mod settings;
 mod shortcuts;
 mod tab_drag;
 mod updater;
+#[cfg(target_os = "macos")]
+mod window_drag;
 mod workspace;
 
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowKind, WindowOptions, px, size};
-use gpui_component::{Root, TitleBar};
+use gpui_component::Root;
 use gpui_component_assets::Assets;
 use workspace::Paperoll;
 
@@ -39,7 +41,7 @@ fn open_main_window(cx: &mut App) {
         window_min_size: Some(size(px(560.), px(420.))),
         inactive_frame_interval: Some(Duration::from_millis(500)),
         kind: WindowKind::Normal,
-        ..TitleBar::window_options()
+        ..gpui_component::TitleBar::window_options()
     };
 
     cx.spawn(async move |cx| {
